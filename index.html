@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>교실 문제 해결 AI 프롬프트 도우미</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Noto Sans KR & Jua (친근한 제목용) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', 'sans-serif'],
+                        title: ['"Jua"', 'sans-serif'],
+                    },
+                    colors: {
+                        chalkboard: '#23422b',
+                        chalkboardDark: '#19301f',
+                        wood: '#8b5a2b',
+                        posterBg: '#fefce8',
+                        posterBorder: '#fde047',
+                        posterHighlight: '#fef08a',
+                        comicBg: '#f0fdf4',
+                        comicBorder: '#86efac',
+                        comicHighlight: '#bbf7d0',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 커스텀 스크롤바 및 인라인 입력창 스타일 */
+        body {
+            background-color: #f4f6f0;
+            background-image: radial-gradient(#dce3d5 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* 글씨가 길어질 때 자연스럽게 줄바꿈되는 contenteditable 빈칸 스타일 */
+        .inline-blank {
+            display: inline;
+            white-space: pre-wrap;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            max-width: 100%;
+            box-decoration-break: clone;
+            -webkit-box-decoration-break: clone;
+            padding: 2px 8px;
+            margin: 0 2px;
+            border-radius: 8px;
+            border-bottom: 2px dashed rgba(0, 0, 0, 0.3);
+            cursor: text;
+            transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .inline-blank:focus {
+            outline: none;
+            border-bottom-style: solid;
+            border-bottom-color: #2563eb;
+            box-shadow: 0 2px 8px rgba(37, 99, 235, 0.18);
+        }
+        .inline-blank:empty::before {
+            content: attr(data-placeholder);
+            pointer-events: none;
+        }
+        .inline-blank-yellow:empty::before {
+            color: rgba(146, 64, 14, 0.65);
+        }
+        .inline-blank-green:empty::before {
+            color: rgba(6, 95, 70, 0.65);
+        }
+        /* 토스트 애니메이션 */
+        @keyframes slideUp {
+            from { transform: translate(-50%, 100%); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+        .toast-enter {
+            animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-800 antialiased selection:bg-amber-200">
+
+    <!-- 상단 교실 칠판 테마 헤더 -->
+    <header class="bg-chalkboard border-b-8 border-wood text-white shadow-lg">
+        <div class="max-w-4xl mx-auto px-4 py-6 sm:py-8 text-center relative">
+            <div class="inline-flex items-center gap-2 bg-chalkboardDark/60 px-3.5 py-1 rounded-full text-xs sm:text-sm text-emerald-200 mb-3 border border-emerald-700/50">
+                <span>🎨 우리 교실 불편 문제 해결 프로젝트</span>
+            </div>
+            <h1 class="font-title text-2xl sm:text-4xl tracking-wide text-amber-50 drop-shadow-sm">
+                AI 프롬프트 만들기 도우미
+            </h1>
+            <p class="mt-2 text-sm sm:text-base text-emerald-100/90 max-w-xl mx-auto leading-relaxed">
+                색칠된 빈칸에 우리 모둠의 내용을 직접 입력한 뒤,<br class="sm:hidden"> 
+                <strong class="text-amber-300 font-semibold">[프롬프트 복사하기]</strong> 버튼을 눌러 AI에게 질문해 보세요!
+            </p>
+        </div>
+    </header>
+
+    <!-- 관리자 모드 상단 배너 (관리자 로그인 시 표시) -->
+    <div id="adminBanner" class="hidden bg-indigo-600 text-white shadow-md sticky top-0 z-30">
+        <div class="max-w-4xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="bg-white text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-md">관리자 모드</span>
+                <span class="text-sm font-medium">예시 프롬프트를 자유롭게 수정하거나 추가할 수 있습니다.</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="resetToFactoryDefaults()" class="text-xs bg-indigo-700 hover:bg-indigo-800 text-indigo-100 px-3 py-1.5 rounded-lg transition border border-indigo-500">
+                    기본값 복원
+                </button>
+                <button onclick="exitAdminMode()" class="text-xs bg-white text-indigo-700 hover:bg-indigo-50 font-bold px-3.5 py-1.5 rounded-lg shadow-sm transition">
+                    수정 완료 (나가기)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-6 sm:py-8">
+        
+        <!-- 카테고리 선택 탭 -->
+        <div id="categoryTabs" class="flex flex-wrap justify-center gap-2 sm:gap-3 mb-6 sm:mb-8">
+            <!-- JS에서 동적 렌더링 -->
+        </div>
+
+        <!-- 관리자 안내 팁 (관리자 모드일 때만 표시) -->
+        <div id="adminHelpBox" class="hidden mb-6 bg-indigo-50 border border-indigo-200 rounded-2xl p-4 text-sm text-indigo-900 shadow-sm">
+            <div class="flex items-start gap-3">
+                <span class="text-xl">💡</span>
+                <div>
+                    <p class="font-bold text-indigo-950 mb-1">선생님 편집 도움말</p>
+                    <p class="text-indigo-800 leading-relaxed">
+                        프롬프트 내용 중 학생들이 직접 채워 넣어야 할 부분은 <code class="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-bold text-indigo-700">(괄호)</code> 또는 <code class="bg-white px-1.5 py-0.5 rounded border border-indigo-200 font-bold text-indigo-700">[대괄호]</code>로 감싸주세요. 
+                        저장하면 학생 화면에서 자동으로 색칠된 입력 빈칸으로 변환됩니다!
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- 프롬프트 카드 컨테이너 -->
+        <div id="promptContainer" class="space-y-6">
+            <!-- JS에서 동적 렌더링 -->
+        </div>
+
+    </main>
+
+    <!-- 푸터 및 숨겨진 관리자 진입 버튼 -->
+    <footer class="mt-12 py-6 px-4 border-t border-slate-200/80 text-center text-xs text-slate-400">
+        <div class="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <p>초등 AI 활용 수업 도우미 · 빈칸을 채워 나만의 프롬프트를 완성하세요</p>
+            <!-- 요청하신 작고 은은한 '선생님' 버튼 -->
+            <button id="teacherTriggerBtn" onclick="openPasswordModal()" class="text-[11px] text-slate-400/70 hover:text-slate-600 transition-colors px-2 py-1 rounded cursor-pointer select-none" title="관리자 설정">
+                선생님
+            </button>
+        </div>
+    </footer>
+
+    <!-- 비밀번호 입력 모달 -->
+    <div id="passwordModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 transform transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                    <span>🔐</span> 선생님 모드 인증
+                </h3>
+                <button onclick="closePasswordModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <p class="text-sm text-slate-600 mb-4">
+                예시 프롬프트를 수정하려면 선생님 비밀번호를 입력하세요.
+            </p>
+            <form onsubmit="handlePasswordSubmit(event)">
+                <input 
+                    type="password" 
+                    id="adminPasswordInput" 
+                    placeholder="비밀번호 입력" 
+                    class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm mb-2"
+                    autocomplete="off"
+                >
+                <p id="passwordErrorMsg" class="hidden text-xs text-rose-600 font-medium mb-3">
+                    비밀번호가 일치하지 않습니다. 다시 확인해 주세요.
+                </p>
+                <div class="flex justify-end gap-2 mt-4">
+                    <button type="button" onclick="closePasswordModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">
+                        취소
+                    </button>
+                    <button type="submit" class="px-4 py-2 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">
+                        확인
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 확인/알림 커스텀 모달 (alert/confirm 대체용) -->
+    <div id="customConfirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100">
+            <h3 id="confirmModalTitle" class="text-lg font-bold text-slate-800 mb-2">확인</h3>
+            <p id="confirmModalMessage" class="text-sm text-slate-600 mb-5 leading-relaxed"></p>
+            <div class="flex justify-end gap-2">
+                <button id="confirmCancelBtn" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">
+                    취소
+                </button>
+                <button id="confirmOkBtn" class="px-4 py-2 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
+                    확인
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 복사 완료 토스트 메시지 -->
+    <div id="toastNotification" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-sm font-medium border border-slate-700">
+        <span class="text-base">✨</span>
+        <span id="toastMessage">복사되었습니다! AI 채팅창에 붙여넣기 하세요</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 초기 기본 데이터 (첨부된 사진 내용 기반)
+        // ==========================================
+        const DEFAULT_DATA = {
+            categories: [
+                {
+                    id: 'poster',
+                    name: '포스터 프롬프트 예시',
+                    shortName: '🖼️ 포스터 만들기',
+                    theme: 'yellow',
+                    prompts: [
+                        {
+                            id: 'p1',
+                            title: '1단계: 장면 아이디어 추천받기',
+                            template: `1. 나는 초등학교 [6학년] 학생이야. 우리 교실 불편 문제의 해결 방안을 포스터로 제작하려고 해. 아래 내용을 보고 어떤 장면을 그리면 좋을지 3가지 아이디어를 추천해 줘.\n문제 상황 : (우리 모둠 문제 문장)\n해결 방안 : (우리 모둠 해결 방안)`
+                        },
+                        {
+                            id: 'p2',
+                            title: '2단계: 제목과 약속 문구 추천받기',
+                            template: `2. (내가 고른 장면 설명)에 들어갈 제목 3가지와 우리들의 약속을 15자 내외로 3가지 추천해줘.`
+                        },
+                        {
+                            id: 'p3',
+                            title: '3단계: 포스터 이미지 생성하기',
+                            template: `3. 아래 내용이 들어간 세로형 포스터 이미지 생성해줘.\n장면 : (내가 고른 장면 설명)\n제목 : (내가 고른 제목)\n우리들의 약속 : (내가 고른 우리들의 약속 문구)`
+                        }
+                    ]
+                },
+                {
+                    id: 'comic',
+                    name: '4컷 만화 프롬프트 예시',
+                    shortName: '💬 4컷 만화 만들기',
+                    theme: 'green',
+                    prompts: [
+                        {
+                            id: 'c1',
+                            title: '1단계: 4컷 만화 스토리와 대사 추천받기',
+                            template: `1. 나는 초등학교 [6학년] 학생이야. 우리 교실 불편 문제의 해결 방안을 4컷 만화로 제작하려고 해. 아래 내용을 보고 어떤 스토리와 대사로 그리면 좋을지 3가지 아이디어를 추천해 줘. 어떤 불편함이 있었는지, 왜 불편했는지, 해결 방안은 무엇인지, 어떻게 좋아졌는지 잘 드러나게 해줘.\n문제 상황 : (우리 모둠 문제 문장)\n해결 방안 : (우리 모둠 해결 방안)`
+                        },
+                        {
+                            id: 'c2',
+                            title: '2단계: 4컷 만화 제목 추천받기',
+                            template: `2. (내가 고른 스토리 설명)에 들어갈 4컷 만화의 제목 3가지를 추천해줘.`
+                        },
+                        {
+                            id: 'c3',
+                            title: '3단계: 4컷 만화 이미지 생성하기',
+                            template: `3. (내가 고른 제목)을 넣어서 4컷 만화 이미지 생성해줘.`
+                        }
+                    ]
+                }
+            ]
+        };
+
+        // ==========================================
+        // 2. 애플리케이션 상태 관리
+        // ==========================================
+        const STORAGE_KEY = 'classroom_ai_prompts_v1';
+        let appData = loadData();
+        let activeTab = 'poster'; // 'poster', 'comic', 'all'
+        let isAdminMode = false;
+
+        // 학생이 입력한 값들을 임시 저장하는 객체: { promptId: { tokenIndex: "입력값" } }
+        let studentInputs = {};
+        // 학생이 직접 전체 문장을 수정한 경우 저장하는 객체: { promptId: "전체 수정 텍스트" }
+        let directEditOverrides = {};
+        // 직접 편집 모드 활성화 여부: { promptId: boolean }
+        let directEditMode = {};
+
+        function loadData() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    return JSON.parse(saved);
+                }
+            } catch (e) {
+                console.error('데이터 불러오기 오류:', e);
+            }
+            return JSON.parse(JSON.stringify(DEFAULT_DATA));
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+            } catch (e) {
+                console.error('데이터 저장 오류:', e);
+                showToast('저장 중 오류가 발생했습니다.');
+            }
+        }
+
+        // ==========================================
+        // 3. 템플릿 파싱 및 렌더링 로직
+        // ==========================================
+        /**
+         * 템플릿 문자열에서 [대괄호]와 (소괄호)를 찾아 토큰 배열로 분리
+         */
+        function parseTemplate(template) {
+            // [내용] 또는 (내용) 패턴 매칭
+            const regex = /(\[[^\]]+\]|\([^)]+\))/g;
+            const parts = [];
+            let lastIndex = 0;
+            let match;
+            let blankIndex = 0;
+
+            while ((match = regex.exec(template)) !== null) {
+                if (match.index > lastIndex) {
+                    parts.push({
+                        type: 'text',
+                        content: template.slice(lastIndex, match.index)
+                    });
+                }
+                const fullMatch = match[0];
+                const innerText = fullMatch.slice(1, -1);
+                const bracketType = fullMatch[0] === '[' ? 'square' : 'round';
+                
+                parts.push({
+                    type: 'blank',
+                    index: blankIndex++,
+                    fullMatch: fullMatch,
+                    placeholder: innerText,
+                    bracketType: bracketType
+                });
+                lastIndex = regex.lastIndex;
+            }
+
+            if (lastIndex < template.length) {
+                parts.push({
+                    type: 'text',
+                    content: template.slice(lastIndex)
+                });
+            }
+
+            return parts;
+        }
+
+        /**
+         * 학생이 입력한 값을 반영하여 최종 복사할 프롬프트 문자열 생성
+         */
+        function buildFinalPrompt(prompt) {
+            if (directEditMode[prompt.id] && directEditOverrides[prompt.id] !== undefined) {
+                return directEditOverrides[prompt.id];
+            }
+
+            const parts = parseTemplate(prompt.template);
+            const inputs = studentInputs[prompt.id] || {};
+
+            return parts.map(part => {
+                if (part.type === 'text') {
+                    return part.content;
+                } else {
+                    const userVal = inputs[part.index];
+                    // 사용자가 값을 입력했으면 그 값을 사용, 비어있으면 원래 플레이스홀더 텍스트(괄호 제거 또는 유지) 반환
+                    if (userVal && userVal.trim() !== '') {
+                        return userVal.trim();
+                    }
+                    return part.fullMatch;
+                }
+            }).join('');
+        }
+
+        /**
+         * 탭 버튼 렌더링
+         */
+        function renderTabs() {
+            const tabContainer = document.getElementById('categoryTabs');
+            let html = '';
+
+            appData.categories.forEach(cat => {
+                const isActive = activeTab === cat.id;
+                const activeClasses = cat.theme === 'yellow'
+                    ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-md scale-105'
+                    : 'bg-emerald-500 text-white border-emerald-600 shadow-md scale-105';
+                const inactiveClasses = 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50';
+
+                html += `
+                    <button 
+                        onclick="switchTab('${cat.id}')"
+                        class="px-5 py-2.5 rounded-2xl font-bold text-sm sm:text-base border-2 transition-all duration-200 cursor-pointer ${isActive ? activeClasses : inactiveClasses}"
+                    >
+                        ${escapeHtml(cat.shortName || cat.name)}
+                    </button>
+                `;
+            });
+
+            // 전체 보기 탭 추가
+            const isAllActive = activeTab === 'all';
+            html += `
+                <button 
+                    onclick="switchTab('all')"
+                    class="px-4 py-2.5 rounded-2xl font-bold text-sm sm:text-base border-2 transition-all duration-200 cursor-pointer ${isAllActive ? 'bg-slate-800 text-white border-slate-900 shadow-md scale-105' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}"
+                >
+                    📋 전체 보기
+                </button>
+            `;
+
+            tabContainer.innerHTML = html;
+        }
+
+        function switchTab(tabId) {
+            activeTab = tabId;
+            renderTabs();
+            renderPrompts();
+        }
+
+        /**
+         * 메인 프롬프트 카드 목록 렌더링 (학생 모드 / 관리자 모드 분기)
+         */
+        function renderPrompts() {
+            const container = document.getElementById('promptContainer');
+            const categoriesToShow = activeTab === 'all' 
+                ? appData.categories 
+                : appData.categories.filter(c => c.id === activeTab);
+
+            let html = '';
+
+            categoriesToShow.forEach(category => {
+                const isYellow = category.theme === 'yellow';
+                const sectionBadgeBg = isYellow ? 'bg-amber-100 text-amber-900 border-amber-300' : 'bg-emerald-100 text-emerald-900 border-emerald-300';
+
+                html += `<section class="space-y-4">`;
+                
+                // 카테고리 헤더 (전체 보기이거나 관리자 모드일 때 표시)
+                if (activeTab === 'all' || isAdminMode) {
+                    html += `
+                        <div class="flex items-center justify-between pt-2">
+                            ${isAdminMode ? `
+                                <div class="flex items-center gap-2 w-full">
+                                    <span class="text-xs font-bold px-2.5 py-1 rounded-lg border ${sectionBadgeBg}">주제 제목</span>
+                                    <input 
+                                        type="text" 
+                                        value="${escapeHtml(category.name)}"
+                                        onchange="updateCategoryName('${category.id}', this.value)"
+                                        class="font-bold text-lg text-slate-800 bg-white border border-slate-300 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full max-w-md"
+                                    >
+                                </div>
+                            ` : `
+                                <h2 class="inline-flex items-center gap-2 px-4 py-1.5 rounded-xl font-bold text-base sm:text-lg border ${sectionBadgeBg}">
+                                    ${escapeHtml(category.name)}
+                                </h2>
+                            `}
+                        </div>
+                    `;
+                }
+
+                // 각 프롬프트 카드 렌더링
+                category.prompts.forEach((prompt, idx) => {
+                    if (isAdminMode) {
+                        html += renderAdminCard(category, prompt, idx);
+                    } else {
+                        html += renderStudentCard(category, prompt, idx);
+                    }
+                });
+
+                // 관리자 모드일 경우 새 단계(프롬프트) 추가 버튼 제공
+                if (isAdminMode) {
+                    html += `
+                        <button 
+                            onclick="addPromptCard('${category.id}')"
+                            class="w-full py-3.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 hover:bg-indigo-100/70 text-indigo-700 font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+                        >
+                            <span>➕</span> [${escapeHtml(category.name)}]에 새 프롬프트 카드 추가하기
+                        </button>
+                    `;
+                }
+
+                html += `</section>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        /**
+         * 학생용 카드 HTML 생성
+         */
+        function renderStudentCard(category, prompt, idx) {
+            const isYellow = category.theme === 'yellow';
+            const cardBg = isYellow ? 'bg-[#fefce8]' : 'bg-[#f0fdf4]';
+            const cardBorder = isYellow ? 'border-amber-200/90' : 'border-emerald-200/90';
+            const badgeStyle = isYellow ? 'bg-amber-400/30 text-amber-950' : 'bg-emerald-500/20 text-emerald-950';
+            const highlightStyle = isYellow 
+                ? 'bg-amber-200/90 text-amber-950 focus:bg-amber-100 inline-blank-yellow' 
+                : 'bg-emerald-200/90 text-emerald-950 focus:bg-emerald-100 inline-blank-green';
+            const copyBtnStyle = isYellow
+                ? 'bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white shadow-amber-500/25'
+                : 'bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-emerald-600/25';
+
+            const isDirect = !!directEditMode[prompt.id];
+            const parts = parseTemplate(prompt.template);
+            const inputs = studentInputs[prompt.id] || {};
+
+            // 인라인 빈칸이 포함된 프롬프트 본문 조립 (span contenteditable 사용)
+            let interactiveBodyHtml = '';
+            parts.forEach(part => {
+                if (part.type === 'text') {
+                    // 줄바꿈을 <br>로 안전하게 변환
+                    interactiveBodyHtml += escapeHtml(part.content).replace(/\n/g, '<br>');
+                } else {
+                    const currentVal = inputs[part.index] || '';
+                    interactiveBodyHtml += `<span 
+                        contenteditable="true"
+                        role="textbox"
+                        aria-label="${escapeHtml(part.placeholder)}"
+                        data-prompt-id="${prompt.id}"
+                        data-blank-index="${part.index}"
+                        data-placeholder="${escapeHtml(part.placeholder)}"
+                        oninput="handleBlankInput(this)"
+                        onkeydown="handleBlankKeydown(event)"
+                        onpaste="handleBlankPaste(event)"
+                        class="inline-blank font-semibold text-base sm:text-[17px] ${highlightStyle}"
+                    >${escapeHtml(currentVal)}</span>`;
+                }
+            });
+
+            const directTextValue = directEditOverrides[prompt.id] !== undefined 
+                ? directEditOverrides[prompt.id] 
+                : buildFinalPrompt(prompt);
+
+            return `
+                <article class="${cardBg} border-2 ${cardBorder} rounded-3xl p-5 sm:p-7 shadow-sm transition-all hover:shadow-md overflow-hidden">
+                    <!-- 카드 상단: 단계 뱃지 & 도구 버튼 ('sh' 아이콘 및 '선생님 예시' 제거) -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-4 border-b border-black/5">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs sm:text-sm font-bold px-3 py-1 rounded-full ${badgeStyle}">
+                                ${escapeHtml(prompt.title)}
+                            </span>
+                        </div>
+
+                        <!-- 우측 도구 버튼: 직접 고치기 / 초기화 -->
+                        <div class="flex items-center gap-1.5">
+                            <button 
+                                onclick="toggleDirectEdit('${prompt.id}')"
+                                class="text-xs px-2.5 py-1.5 rounded-xl font-medium transition cursor-pointer ${isDirect ? 'bg-slate-800 text-white' : 'bg-white/80 hover:bg-white text-slate-600 border border-black/10'}"
+                                title="문장 전체를 자유롭게 고치고 싶을 때 누르세요"
+                            >
+                                ${isDirect ? '📝 빈칸 모드로 보기' : '✏️ 문장 전체 고치기'}
+                            </button>
+                            <button 
+                                onclick="resetStudentCard('${prompt.id}')"
+                                class="text-xs px-2.5 py-1.5 rounded-xl font-medium bg-white/80 hover:bg-white text-slate-500 hover:text-slate-800 border border-black/10 transition cursor-pointer"
+                                title="입력한 내용을 지우고 처음 상태로 되돌립니다"
+                            >
+                                ↺ 초기화
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 프롬프트 본문 영역 -->
+                    ${isDirect ? `
+                        <div class="mb-4">
+                            <label class="block text-xs font-semibold text-slate-500 mb-1.5">문장 전체를 자유롭게 수정할 수 있어요:</label>
+                            <textarea 
+                                rows="5"
+                                oninput="handleDirectTextEdit('${prompt.id}', this.value)"
+                                class="w-full p-4 rounded-2xl bg-white border-2 border-slate-300 focus:border-blue-500 focus:outline-none text-base sm:text-[17px] leading-relaxed text-slate-800"
+                            >${escapeHtml(directTextValue)}</textarea>
+                        </div>
+                    ` : `
+                        <div class="text-base sm:text-[18px] leading-[2.2] text-slate-800 font-medium break-words mb-5">
+                            ${interactiveBodyHtml}
+                        </div>
+                    `}
+
+                    <!-- 하단 액션 영역: 복사 버튼 -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-black/5">
+                        <p class="text-xs text-slate-500">
+                            ${parts.some(p => p.type === 'blank') && !isDirect 
+                                ? '💡 색칠된 칸을 클릭해서 우리 모둠 내용을 적어보세요!' 
+                                : '💡 완성된 문장을 복사해서 AI 채팅창에 붙여넣으세요.'}
+                        </p>
+                        <button 
+                            onclick="copyPromptToClipboard('${prompt.id}')"
+                            class="w-full sm:w-auto px-6 py-3 rounded-2xl font-bold text-sm sm:text-base shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-2 cursor-pointer ${copyBtnStyle}"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+                            </svg>
+                            <span>프롬프트 복사하기</span>
+                        </button>
+                    </div>
+                </article>
+            `;
+        }
+
+        /**
+         * 관리자(선생님)용 편집 카드 HTML 생성
+         */
+        function renderAdminCard(category, prompt, idx) {
+            return `
+                <article class="bg-white border-2 border-indigo-200 rounded-3xl p-5 sm:p-6 shadow-sm">
+                    <div class="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
+                        <span class="text-xs font-bold bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-lg">
+                            카드 #${idx + 1}
+                        </span>
+                        <button 
+                            onclick="deletePromptCard('${category.id}', '${prompt.id}')"
+                            class="text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg transition cursor-pointer"
+                        >
+                            🗑️ 카드 삭제
+                        </button>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">단계 제목</label>
+                            <input 
+                                type="text" 
+                                value="${escapeHtml(prompt.title)}"
+                                oninput="updatePromptField('${category.id}', '${prompt.id}', 'title', this.value)"
+                                class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-800"
+                            >
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">
+                                프롬프트 내용 <span class="font-normal text-indigo-600">(학생이 채울 빈칸은 (괄호) 또는 [대괄호]로 감싸주세요)</span>
+                            </label>
+                            <textarea 
+                                rows="5"
+                                oninput="updatePromptField('${category.id}', '${prompt.id}', 'template', this.value)"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm leading-relaxed text-slate-800 font-medium"
+                            >${escapeHtml(prompt.template)}</textarea>
+                        </div>
+                    </div>
+                </article>
+            `;
+        }
+
+        // ==========================================
+        // 4. 학생 인터랙션 핸들러
+        // ==========================================
+        function handleBlankInput(spanEl) {
+            const promptId = spanEl.dataset.promptId;
+            const blankIndex = spanEl.dataset.blankIndex;
+
+            // 브라우저가 비어있을 때 남기는 <br> 태그 제거하여 :empty 가상 선택자가 정상 동작하도록 처리
+            if (spanEl.innerHTML === '<br>' || spanEl.innerHTML === '\n') {
+                spanEl.innerHTML = '';
+            }
+
+            if (!studentInputs[promptId]) {
+                studentInputs[promptId] = {};
+            }
+            studentInputs[promptId][blankIndex] = spanEl.innerText;
+        }
+
+        function handleBlankKeydown(event) {
+            // 빈칸 내부에서 엔터키 입력 시 불필요한 div 생성을 방지하고 줄바꿈 또는 포커스 유지
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                event.target.blur();
+            }
+        }
+
+        function handleBlankPaste(event) {
+            // 서식 있는 텍스트 붙여넣기 시 순수 텍스트만 삽입되도록 처리
+            event.preventDefault();
+            const text = (event.clipboardData || window.clipboardData).getData('text/plain').replace(/\r?\n/g, ' ');
+            document.execCommand('insertText', false, text);
+        }
+
+        function toggleDirectEdit(promptId) {
+            const prompt = findPromptById(promptId);
+            if (!prompt) return;
+
+            if (!directEditMode[promptId]) {
+                // 빈칸 모드 -> 전체 직접 수정 모드로 전환 시 현재까지 채운 내용을 반영
+                directEditOverrides[promptId] = buildFinalPrompt(prompt);
+                directEditMode[promptId] = true;
+            } else {
+                directEditMode[promptId] = false;
+            }
+            renderPrompts();
+        }
+
+        function handleDirectTextEdit(promptId, value) {
+            directEditOverrides[promptId] = value;
+        }
+
+        function resetStudentCard(promptId) {
+            delete studentInputs[promptId];
+            delete directEditOverrides[promptId];
+            directEditMode[promptId] = false;
+            renderPrompts();
+            showToast('입력한 내용이 처음 상태로 초기화되었습니다.');
+        }
+
+        function copyPromptToClipboard(promptId) {
+            const prompt = findPromptById(promptId);
+            if (!prompt) return;
+
+            const finalText = buildFinalPrompt(prompt);
+
+            // iFrame 환경에서도 안정적으로 작동하도록 textarea + execCommand 방식 사용
+            const tempTextArea = document.createElement('textarea');
+            tempTextArea.value = finalText;
+            tempTextArea.style.position = 'fixed';
+            tempTextArea.style.left = '-9999px';
+            document.body.appendChild(tempTextArea);
+            tempTextArea.select();
+
+            try {
+                document.execCommand('copy');
+                showToast('복사되었습니다! AI 채팅창에 붙여넣기 하세요 ✨');
+            } catch (err) {
+                showToast('복사에 실패했습니다. 문장을 직접 드래그해서 복사해 주세요.');
+            } finally {
+                document.body.removeChild(tempTextArea);
+            }
+        }
+
+        // ==========================================
+        // 5. 관리자("선생님") 모드 및 인증 핸들러
+        // ==========================================
+        function openPasswordModal() {
+            if (isAdminMode) {
+                exitAdminMode();
+                return;
+            }
+            const modal = document.getElementById('passwordModal');
+            const input = document.getElementById('adminPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+            
+            input.value = '';
+            errorMsg.classList.add('hidden');
+            modal.classList.remove('hidden');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closePasswordModal() {
+            document.getElementById('passwordModal').classList.add('hidden');
+        }
+
+        function handlePasswordSubmit(e) {
+            e.preventDefault();
+            const input = document.getElementById('adminPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+
+            if (input.value === 'tjstodsla') {
+                closePasswordModal();
+                enterAdminMode();
+            } else {
+                errorMsg.classList.remove('hidden');
+                input.focus();
+                input.select();
+            }
+        }
+
+        function enterAdminMode() {
+            isAdminMode = true;
+            document.getElementById('adminBanner').classList.remove('hidden');
+            document.getElementById('adminHelpBox').classList.remove('hidden');
+            renderPrompts();
+            showToast('선생님(관리자) 모드로 전환되었습니다.');
+        }
+
+        function exitAdminMode() {
+            isAdminMode = false;
+            saveData();
+            document.getElementById('adminBanner').classList.add('hidden');
+            document.getElementById('adminHelpBox').classList.add('hidden');
+            // 템플릿 구조가 바뀌었을 수 있으므로 직접 수정 캐시 초기화
+            directEditOverrides = {};
+            directEditMode = {};
+            renderTabs();
+            renderPrompts();
+            showToast('수정 사항이 저장되었습니다.');
+        }
+
+        function updateCategoryName(categoryId, newName) {
+            const cat = appData.categories.find(c => c.id === categoryId);
+            if (cat && newName.trim() !== '') {
+                cat.name = newName.trim();
+                cat.shortName = (cat.theme === 'yellow' ? '🖼️ ' : '💬 ') + newName.trim();
+                saveData();
+                renderTabs();
+            }
+        }
+
+        function updatePromptField(categoryId, promptId, field, value) {
+            const cat = appData.categories.find(c => c.id === categoryId);
+            if (!cat) return;
+            const prompt = cat.prompts.find(p => p.id === promptId);
+            if (!prompt) return;
+
+            prompt[field] = value;
+            saveData();
+        }
+
+        function addPromptCard(categoryId) {
+            const cat = appData.categories.find(c => c.id === categoryId);
+            if (!cat) return;
+
+            const nextStep = cat.prompts.length + 1;
+            const newPrompt = {
+                id: 'custom_' + Date.now(),
+                title: `${nextStep}단계: 새로운 프롬프트`,
+                template: `${nextStep}. (여기에 학생이 채울 빈칸을 괄호로 적어주세요)에 대해 알려줘.`
+            };
+            cat.prompts.push(newPrompt);
+            saveData();
+            renderPrompts();
+            showToast('새 프롬프트 카드가 추가되었습니다.');
+        }
+
+        function deletePromptCard(categoryId, promptId) {
+            showConfirmModal(
+                '프롬프트 카드 삭제',
+                '이 프롬프트 카드를 정말 삭제하시겠습니까?',
+                () => {
+                    const cat = appData.categories.find(c => c.id === categoryId);
+                    if (!cat) return;
+                    cat.prompts = cat.prompts.filter(p => p.id !== promptId);
+                    saveData();
+                    renderPrompts();
+                    showToast('카드가 삭제되었습니다.');
+                }
+            );
+        }
+
+        function resetToFactoryDefaults() {
+            showConfirmModal(
+                '기본값으로 초기화',
+                '선생님이 수정하신 모든 내용이 사라지고 처음 기본 예시 프롬프트로 되돌아갑니다. 계속할까요?',
+                () => {
+                    appData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+                    studentInputs = {};
+                    directEditOverrides = {};
+                    directEditMode = {};
+                    saveData();
+                    renderTabs();
+                    renderPrompts();
+                    showToast('기본 예시 프롬프트로 복원되었습니다.');
+                }
+            );
+        }
+
+        // ==========================================
+        // 6. 유틸리티 함수 (HTML 이스케이프, 토스트, 커스텀 모달)
+        // ==========================================
+        function findPromptById(promptId) {
+            for (const cat of appData.categories) {
+                const found = cat.prompts.find(p => p.id === promptId);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        function escapeHtml(str) {
+            if (typeof str !== 'string') return '';
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        let toastTimer = null;
+        function showToast(message) {
+            const toast = document.getElementById('toastNotification');
+            const msgEl = document.getElementById('toastMessage');
+            msgEl.textContent = message;
+
+            toast.classList.remove('hidden');
+            toast.classList.remove('toast-enter');
+            void toast.offsetWidth; // reflow 트리거
+            toast.classList.add('toast-enter');
+
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2800);
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            const modal = document.getElementById('customConfirmModal');
+            document.getElementById('confirmModalTitle').textContent = title;
+            document.getElementById('confirmModalMessage').textContent = message;
+
+            const cancelBtn = document.getElementById('confirmCancelBtn');
+            const okBtn = document.getElementById('confirmOkBtn');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                cancelBtn.onclick = null;
+                okBtn.onclick = null;
+            };
+
+            cancelBtn.onclick = cleanup;
+            okBtn.onclick = () => {
+                cleanup();
+                onConfirm();
+            };
+
+            modal.classList.remove('hidden');
+        }
+
+        // 초기 렌더링 실행
+        window.addEventListener('DOMContentLoaded', () => {
+            renderTabs();
+            renderPrompts();
+        });
+    </script>
+</body>
+</html>
